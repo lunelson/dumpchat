@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DumpChat</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div>
+          <h1 class="title">DumpChat</h1>
+          <p id="origin" class="origin">Inspecting tab…</p>
+        </div>
+        <span id="state-badge" class="badge badge-muted">Checking</span>
+      </header>
+
+      <section id="status-card" class="card">
+        <div id="recipe-status" class="status-line">Checking cached recipes…</div>
+        <div id="turn-summary" class="meta"></div>
+        <ul id="warnings" class="warnings" hidden></ul>
+      </section>
+
+      <div class="actions">
+        <button id="primary-btn" class="btn btn-primary" disabled>Export Markdown</button>
+        <button id="relearn-btn" class="btn btn-secondary" hidden>Re-learn copy buttons</button>
+        <button id="debug-btn" class="btn btn-link" disabled>Copy debug info</button>
+        <button id="clear-btn" class="btn btn-link" hidden>
+          Clear cached recipe for this site
+        </button>
+      </div>
+
+      <p id="feedback" class="feedback" hidden></p>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

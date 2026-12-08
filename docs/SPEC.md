@@ -1,81 +1,28 @@
-# Dumpchat Extraction Spec
+# DumpChat Architecture Spec
 
 ## Core principle
 
-Every chat interface has **copy buttons** on each turn. These are the only
-reliable, load-bearing selectors. If they are missing, extraction cannot work.
-If they are present, their DOM order combined with the fact that conversations
-always start with a user turn gives us everything we need.
+DumpChat learns from the controls the user demonstrates. No site config or particular attribute is required. Each site uses the same 2-click learn → cache → export loop:
 
-## Extraction pattern
+1. **Probe & cache lookup:** Clicking the DumpChat toolbar action on any AI chat tab injects an on-demand `MAIN`-world page agent, computes a pure structural fingerprint of visible clickable-control tag paths under the conversation root, and looks up cached `Recipe`s for that origin in `chrome.storage.local` (ordered by exact fingerprint match, then most recently used).
+2. **Validate before acting:** Any cached recipe is resolved and validated against the live DOM before clicking anything.
+3. **2-click learn on miss or layout change:** When no cached recipe validates (new site or site redesign), clicking **Learn & Export** opens a minimal in-page bar:
+   - **Step 1/2:** Click a **User** query's Copy button (clicking plain non-clickable text is rejected with a prompt).
+   - **Step 2/2:** Click an **Assistant** response's Copy button.
+   - A pick may land inside the control or on a wrapper around it. The learner records a copy marker or label and the icon when present, or the glyph alone when unlabeled. It looks for that cue on visible controls of the same tag and depth, not at an exact path or toolbar index. Only controls without a cue use the structural path and slot fallback. Both strategies exclude controls inside `<pre>` or `<code>`.
+   - Matches are ordered in the document. When both examples identify the same candidates, roles alternate; the two demonstrated roles must agree with the preview. The picker never needs to fire candidate actions to find them.
+   - Every matched control highlights for confirmation. **Save & Export** sends the confirmed recipe to the background worker via the nonce-authenticated bridge before attempting extraction. The worker binds the recipe to the authoritative tab origin and caches it independently of the download.
+4. **Native copy only:** Both the picker and cached export activate each control serially and capture clipboard text (`navigator.clipboard.writeText`, `navigator.clipboard.write`, or a populated `copy` event) in the `MAIN` world. A timeout ends the export, identifies the failed turn, and leaves the recipe available for retry. Neither page text nor the current selection is a substitute for clipboard data. Only a complete set of matched turns is downloaded; literal `</turn>` tags in their bodies are escaped.
 
-All platforms follow the same four-step flow:
+## Modules
 
-### 1. Find copy buttons
-
-Query the page using `copyButtonSelector` from the site config. This is the
-single most important selector per platform.
-
-### 2. Filter by depth consistency
-
-Turn-level copy buttons sit at a consistent DOM depth. Code-block copy buttons
-(inside assistant responses) are nested deeper. `filterByConsistentDepth()`
-finds the modal depth across all matched buttons and keeps those within a small
-tolerance, discarding outliers. This is platform-agnostic and replaces brittle
-checks like `button.closest("pre, code")`.
-
-### 3. Classify by alternation
-
-Conversations start with a user turn, so:
-
-- Even-indexed buttons (0, 2, 4, ...) belong to **user** turns.
-- Odd-indexed buttons (1, 3, 5, ...) belong to **assistant** turns.
-
-Platform-specific hints (e.g. `data-testid`, `aria-label`, ancestor role
-attributes) provide confirmation when available, but the index-based
-alternation is the primary mechanism and the fallback when hints are absent.
-
-### 4. Click all, extract all
-
-Iterate the classified turns, click each copy button, and capture the
-clipboard content. When clipboard capture fails, fall back to DOM text
-extraction using the turn's container element.
-
-## Selector roles
-
-| Selector                  | Role                                                  |
-| ------------------------- | ----------------------------------------------------- |
-| `copyButtonSelector`      | **Primary.** The only required selector for extraction |
-| `messageGroupSelector`    | Turn container, derived from copy button via `closest()`. Used for DOM text fallback and diagnostics |
-| `userMessageSelector`     | Role-detection hint inside the container; DOM text fallback for user turns |
-| `assistantMessageSelector`| Role-detection hint inside the container; DOM text fallback for assistant turns |
-| `titleSelectors`          | Conversation title extraction (tried in order)        |
-| `editButtonSelector`      | Informational only (reported in diagnostics)          |
-| `editTextareaSelector`    | Informational only (reported in diagnostics)          |
-
-## Selector stability guidelines
-
-When choosing selectors for a new platform:
-
-1. **Prefer `data-testid` attributes.** These are explicitly maintained for
-   testing and are the most stable across frontend changes.
-
-2. **Use `aria-label` with the `i` flag** when `data-testid` is unavailable.
-   Case-insensitive matching (`[aria-label="Copy" i]`) protects against
-   casing changes.
-
-3. **Avoid Tailwind/utility classes** (e.g. `.group`, `.bg-base`) as
-   selectors. These are implementation details that change frequently.
-
-4. **Avoid deeply structural selectors** that depend on specific nesting or
-   sibling relationships. Prefer attributes on the target element itself.
-
-## Adding a new platform
-
-1. Add a hostname check in `detectSite()`.
-2. Add a `SiteConfig` entry with at minimum a working `copyButtonSelector`.
-3. Create a site module that implements `collectExportData()` following the
-   four-step pattern above.
-4. The depth filter and alternation logic are reusable; only the
-   `copyButtonSelector` value and text-extraction fallbacks need to be
-   platform-specific.
+- `entrypoints/lib/types.ts` — Canonical types (`Recipe`, `ButtonSignature`, `ResolvedTurn`, `ValidationResult`, `ExportResult`, `DumpChatPageAgent`, and `SAVE_RECIPE` message contracts).
+- `entrypoints/lib/fingerprint.ts` — Pure structural clickable-topology fingerprint, clickable-element detection, shared `resolveRoot`, and tag-path/depth helpers.
+- `entrypoints/lib/copy-control.ts` — Pick resolution, local copy cues, and bubbling activation.
+- `entrypoints/lib/learner.ts` — `probePage`, `learnRecipeFromCopyButtons`, and `validateRecipe`.
+- `entrypoints/lib/extractor.ts` — Serialized `MAIN`-world clipboard capture and all-or-nothing export.
+- `entrypoints/lib/markdown.ts` — `<turn>` serialization, filename formatting, and `triggerDownload`.
+- `entrypoints/lib/cache.ts` — `browser.storage.local` recipe cache with strict `isValidRecipe` validation.
+- `entrypoints/popup/` — Toolbar popup (`activeTab` + `scripting` + `storage`, works on any site).
+- `entrypoints/page-agent.ts` — On-demand `MAIN`-world script for probing, validation, export/download, and the 2-click learner with live highlight preview.
+- `entrypoints/picker-bridge.ts` & `entrypoints/background.ts` — Nonce-verified bridge + origin-bound storage persistence for learned recipes.

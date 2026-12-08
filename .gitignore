@@ -8,3 +8,4 @@ coverage
 .env.local
 .env.submit
 .env.submit.local
+!entrypoints/lib/
